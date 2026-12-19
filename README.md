@@ -1,22 +1,67 @@
-# EMG Arm
+# NCL EMG + Haptic Workspace
 
-## Start here
+This integration branch combines Saras's acquisition/camera work, Abhay's gesture
+CNN, the RoArm placement lab, archive-trained control, and the paired haptic vest
+studio. See [the integration handoff](docs/COMBINED_WORKSPACE.md) for source commits,
+validation, compatibility limits and the code map.
 
-This branch is an October 31 electrode-placement lab and RoArm-M2-S simulator adaptation. It includes a six-channel right-arm experiment, a guided placement comparison workflow, and a 3D view based on the Waveshare arm's joint layout. This integration branch also contains the camera-supervised acquisition pipeline and offline gesture CNN.
+## Run the combined workspace
 
-**Quick path:** follow [Build & run](#build--run), then open `http://localhost:8080` in Chrome or Edge. The six-channel setup is available at `?session=six`; the expanded motion view is `?session=six&view=scene`. See [BRANCH_ACCOMPLISHMENTS.md](BRANCH_ACCOMPLISHMENTS.md) for the experiment's provenance, assumptions and validation notes.
+Requires Python 3.11+, Node/npm, Rust and wasm-pack. From this checkout:
 
-The placement locations are candidate sites, not validated recommendations. This branch's saved calibration and six-channel wiring assumptions are specific to this experiment; do not treat them as interchangeable with the default branch. For acquisition and CNN workflows included here, see [the research workspace guide](docs/RESEARCH_WORKSPACE.md).
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[dev,train,rl]'
+npm ci
+wasm-pack build --target web --out-dir www/pkg
+python3 fetch_models.py
+.venv/bin/python scripts/download_models.py
+.venv/bin/python -m emg_research.server --port 8081
+```
 
-**October 31 placement-lab branch:** read [BRANCH_ACCOMPLISHMENTS.md](BRANCH_ACCOMPLISHMENTS.md) for the exact changes, upstream provenance, setup, validation, and next research steps.
+On Windows use `.venv\Scripts\python.exe` in place of `.venv/bin/python`.
+Camera model downloads are only needed for camera tracking; arm meshes are optional
+(the viewer falls back to primitive geometry). For UI/recording only, install `-e .`
+instead of the training, RL and test extras.
 
-Drive a Waveshare RoArm-M2-S desktop arm, simulated and optionally the real one,
-with forearm/upper-arm muscle signals from an OpenBCI Cyton. The simulated arm uses
-Waveshare's own joint chain and link meshes, so its four joints mean exactly what
-the real arm's do: the base turns (left/right), the shoulder leans the upper arm
-forward and back, the elbow bends the forearm, and the fourth joint opens and
-closes the gripper. Kinematics, rendering (WebGL2) and the EMG signal chain are Rust
-compiled to WASM; the page talks to the Cyton dongle directly via Web Serial.
+| Page | Address |
+|---|---|
+| Acquisition, camera, recordings | <http://127.0.0.1:8081/> |
+| Paired RoArm + haptic vest | <http://127.0.0.1:8081/arm/haptics.html> |
+| Eight-channel arm + ZIP-trained control | <http://127.0.0.1:8081/arm/> |
+| Six-channel placement lab | <http://127.0.0.1:8081/arm/?session=six> |
+| Expanded RoArm scene | <http://127.0.0.1:8081/arm/?session=six&view=scene> |
+
+Use Chrome or Edge for Web Serial. Choose **Synthetic demo** in acquisition or
+**Simulate** in the arm page for software-only testing. The haptic studio has its
+own manual controls and motion demo; it has no hardware connections.
+
+The acquisition recorder and all viewers now run on one server. The research
+pipelines remain distinct: ZIP-trained finger control is a template decoder;
+Abhay's multi-task gesture CNN trains/predicts offline and does not yet drive the
+arm or vest. Six-channel placement recordings retain their channel mapping and
+are not silently treated as eight-channel CNN or ZIP training inputs.
+
+See [research setup and workflows](docs/RESEARCH_WORKSPACE.md),
+[gesture CNN](gesture_cnn/README.md), and [haptic studio](docs/HAPTIC_STUDIO.md).
+The older standalone `serve.py 8768` workflow below is still available. Export
+browser-stored vest layouts and placement trials before moving from that address:
+localhost, 127.0.0.1 and different ports have separate browser storage.
+
+## Try an acquisition export in the simulator
+
+Select **Synthetic demo** and **250 Hz** in the acquisition app. Keep the split
+on **Training**, start the stream, and record at least 30 seconds to include
+rest and isolated curls. Finish and save the recording, then download its ZIP.
+In the eight-channel arm viewer, choose that ZIP under **Training recording**.
+The viewer selects bipolar pairs or shared reference from its metadata. Select
+**Simulate** and hold a joint button to preview the learned control. Release
+the button to stop the demo. Synthetic ZIP previews use the same signal generator as the recorder.
+The standard arm calibration demo retains its own muscle and noise model.
+
+The six-channel placement guide still uses shared reference. It keeps its own
+calibration file. Native eight-channel calibration also saves separately for
+bipolar pairs and shared reference.
 
 ## RoArm motion viewer
 

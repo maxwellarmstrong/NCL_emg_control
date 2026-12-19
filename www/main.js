@@ -12,7 +12,9 @@ const SIX_SESSION = new URLSearchParams(location.search).get('session') === 'six
 const ACTIVE_CHANNELS = SIX_SESSION ? 6 : 8;
 const CHANNEL1_FROM7 = SIX_SESSION && new URLSearchParams(location.search).get('ch1') === '7';
 const channelLabel = (ch) => CHANNEL1_FROM7 && ch === 0 ? 'CH7 (was CH1)' : CHANNEL1_FROM7 && ch === 6 ? 'CH1' : `CH${ch + 1}`;
-const CALIBRATION_URL = SIX_SESSION ? '/calibration-six' : '/calibration';
+let wiring = 'common';
+const calibrationUrl = () => SIX_SESSION ? '/calibration-six'
+  : wiring === 'bipolar' ? '/calibration-bipolar' : '/calibration';
 // [+ key, − key] per joint: base, shoulder, elbow, gripper (+ opens)
 const KEYS = [['a', 'd'], ['w', 's'], ['f', 'r'], ['q', 'e']];
 // Muscle-pair gestures, in the decoder's order (see DEFAULT_MAPPING in
@@ -153,7 +155,7 @@ let imported = null;
 
 function consumePackets(bytes) {
   app.push_serial(bytes);
-  if (source === 'trained') imported.feed(bytes, performance.now());
+  if (source === 'trained' && !isolation?.open) imported.feed(bytes, performance.now());
 }
 
 $('training-zip').disabled = SIX_SESSION;
@@ -174,8 +176,8 @@ $('training-zip').onchange = () => {
       $('training-status').textContent = error;
       return;
     }
-    if (SIX_SESSION || model.wiring !== 'common' || (serial && model.source !== 'cyton')) {
-      $('training-status').textContent = 'ZIP control requires the eight-channel common-reference page and matching electrodes. Disconnect Cyton before importing synthetic data.';
+    if (SIX_SESSION || (serial && (model.wiring !== serial.wiring || model.source !== 'cyton'))) {
+      $('training-status').textContent = 'Disconnect Cyton before importing a different wiring profile or synthetic recording.';
       return;
     }
     stopCalibration();
@@ -195,7 +197,8 @@ $('training-zip').onchange = () => {
 
 function setSource(src) {
   if (src === 'trained') {
-    if (!imported || SIX_SESSION || imported.model.wiring !== 'common' || (serial && imported.model.source !== 'cyton')) return;
+    if (!imported || SIX_SESSION || (serial && (imported.model.source !== 'cyton' || serial.wiring !== imported.model.wiring))) return;
+    applyWiring(imported.model.wiring);
     if(source !== 'trained') imported.reset();
   }
   if (source !== src) {
@@ -206,8 +209,8 @@ function setSource(src) {
   updateButtons();
   refreshFingerStatus();
   app.set_use_emg(src === 'emg');
-  $('emg-state').textContent = src === 'emg' ? (sim ? 'Simulated EMG Engaged' : 'EMG Engaged') : 'Manual Mode Engaged';
-  $('emg-state').classList.toggle('emg', src === 'emg');
+  $('emg-state').textContent = src === 'trained' ? 'ZIP-trained EMG Engaged' : src === 'emg' ? (sim ? 'Simulated EMG Engaged' : 'EMG Engaged') : 'Manual Mode Engaged';
+  $('emg-state').classList.toggle('emg', src !== 'manual');
   if (src === 'emg') requireStream(); // clears a "connect first" warning
   for (const button of $('source').querySelectorAll('button')) button.classList.toggle('active', button.dataset.src === src);
   $('source-hint').textContent = src === 'trained'
@@ -553,13 +556,14 @@ function refreshFingerStatus() {
     $('fcal-status').textContent = 'Using the ZIP calibration. Choose the joint for each learned finger below.';
     return;
   }
+  if ($('fcal-status').textContent.startsWith('Using the ZIP')) $('fcal-status').textContent = '';
   const trained = app.finger_trained();
   $('ftrain').disabled = !trained;
 }
 
 /** Calibrated / Uncalibrated, for the current scheme's calibration section. */
 function drawCalPills() {
-  for (const [id, done] of [['cal-pill', app.gesture_calibrated()], ['fcal-pill', app.finger_trained()]]) {
+  for (const [id, done] of [['cal-pill', app.gesture_calibrated()], ['fcal-pill', source === 'trained' || app.finger_trained()]]) {
     const pill = $(id);
     pill.textContent = done ? 'Calibrated' : 'Uncalibrated';
     pill.className = `pill ${done ? 'good' : 'warn'}`;
@@ -597,8 +601,32 @@ let sim = null;
 
 const setBci = (msg) => { $('bci-status').textContent = msg; };
 
-// Always a single-row cable on 60 Hz mains. The cable shares one REF electrode,
-// so subtracting the channel average cancels the hum and noise it puts on every channel.
+// Research ZIPs carry their own filter profile. These settings apply to the
+// WASM meters and native calibration, which must also match the electrode setup.
+const initialCalibration = app.export_calibration();
+function applyWiring(next) {
+  if (SIX_SESSION || next === wiring || serial) return;
+  clearTimeout(saveTimer);
+  autosave = false;
+  wiring = next;
+  $('wiring').value = next;
+  const bipolar = next === 'bipolar';
+  app.set_car(!bipolar);
+  app.import_calibration(initialCalibration);
+  app.reset_stream();
+  if (sim) sim = new CytonSimulator({ differential: bipolar });
+  $('wiring-note').hidden = !bipolar;
+  $('isolation-open').disabled = bipolar;
+  refreshFingerStatus();
+  refreshRoles();
+  loadCalibration();
+}
+$('wiring').value = wiring;
+$('wiring').onchange = (event) => {
+  stopCalibration();
+  applyWiring(event.target.value);
+  updateButtons();
+};
 app.set_car(true);
 app.set_mains(60);
 
@@ -618,7 +646,9 @@ function updateButtons() {
   $('simulate').textContent = sim ? 'Stop simulation' : 'Simulate';
   $('connect').disabled = Boolean(sim);
   $('simulate').disabled = Boolean(serial);
-  $('trained-source').disabled = !imported || SIX_SESSION;
+  $('trained-source').disabled = !imported || SIX_SESSION ||
+    Boolean(serial && (imported.model.wiring !== serial.wiring || imported.model.source !== 'cyton'));
+  $('wiring').disabled = SIX_SESSION || Boolean(serial || sim) || source === 'trained';
 }
 
 $('connect').onclick = async () => {
@@ -636,7 +666,7 @@ $('connect').onclick = async () => {
   }
   imported?.reset();
   serial = new CytonSerial({
-    wiring: 'common',
+    wiring,
     activeChannels: ACTIVE_CHANNELS,
     channel1From7: CHANNEL1_FROM7,
     onData: consumePackets,
@@ -675,7 +705,7 @@ $('simulate').onclick = () => {
   } else {
     app.set_channel1_from7(false);
     app.reset_stream();
-    sim = new CytonSimulator();
+    sim = new CytonSimulator({ differential: wiring === 'bipolar' });
     if (source !== 'trained') setSource('emg');
     setBci('Simulating a Cyton. Hold the joint keys or buttons to contract the mapped channels.');
   }
@@ -691,7 +721,10 @@ function showGuide(then = null) {
   afterGuide = then;
   guide.classList.toggle('gate', Boolean(then));
   $('guide-gate').hidden = !then;
-  $('guide-caption').textContent = then
+  $('guide-img').hidden = wiring === 'bipolar';
+  $('guide-caption').textContent = wiring === 'bipolar'
+    ? 'Bipolar pairs selected. Match the channel order and electrode pairs used during acquisition. The shared-reference diagram does not apply.'
+    : then
     ? 'Put the electrodes on as shown, then continue to calibration.'
     : 'Click anywhere or press Esc to close';
   guide.hidden = false;
@@ -851,7 +884,8 @@ function pumpSimulator(now) {
     if (channel >= 0) levels[channel] = 0.35;
   }
   levels.forEach((v, ch) => sim.setLevel(ch, v));
-  const bytes = sim.pump(now);
+  const researchDemo = source === 'trained' && imported.model.source === 'synthetic' && !isolation?.open;
+  const bytes = sim.pump(now, researchDemo);
   if (bytes.length) consumePackets(bytes);
 }
 
@@ -1419,11 +1453,11 @@ function updateUi(now) {
   // Renderer is Y-up; display the robot base axes (Z up), in millimetres.
   $('scene-coords').textContent = `X ${Math.round(1000*x)}   Y ${Math.round(-1000*back)}   Z ${Math.round(1000*up)} mm`;
   $('scene-mode').textContent = roarm?.following ? 'Simulation command · hardware following' :
-    source === 'emg' ? (sim ? 'Simulated EMG control' : 'Live EMG control') : 'Manual control';
+    source === 'trained' ? 'ZIP-trained EMG control' : source === 'emg' ? (sim ? 'Simulated EMG control' : 'Live EMG control') : 'Manual control';
   if (viewReference) $('scene-offset').textContent = `Gray reference · ${(1000*Math.hypot(x-viewReference[0], up-viewReference[1], back-viewReference[2])).toFixed(1)} mm away`;
   const angles = app.joint_angles();
   // with a real Cyton streaming, EMG drives the arm joints and their buttons do nothing
-  const emgDriven = source === 'emg' && !sim;
+  const emgDriven = source !== 'manual' && !sim;
   const engaged = Boolean(roarm?.following);
   joints.forEach((j, i) => {
     j.angle.textContent = `${fmt(angles[i])}°`;
@@ -1487,7 +1521,10 @@ function frame(now) {
   isolation?.tick(now);
   if (!isolation?.open) {
     if (source === 'trained') {
-      const commands = imported.inputs(now, app.finger_joints());
+      // A simulated rest signal may have a very different noise floor from the
+      // imported session. Only explicit demo contractions may drive the preview.
+      const demoIdle = sim && !KEYS.slice(0, GRIPPER).some(pair => pair.some(key => held.has(key)));
+      const commands = demoIdle ? [0, 0, 0] : imported.inputs(now, app.finger_joints());
       for (let i = 0; i < GRIPPER; i++) app.set_input(i, commands[i] * Number($('fspeed').value));
     }
     trackArm();
@@ -1652,7 +1689,7 @@ async function saveCalibration() {
   autosave = true; // a finished calibration is worth keeping even if the old file was unreadable
   const body = JSON.stringify({ settings: panelSettings(), calibration: toBase64(app.export_calibration()) });
   try {
-    const res = await fetch(CALIBRATION_URL, { method: 'PUT', body });
+    const res = await fetch(calibrationUrl(), { method: 'PUT', body });
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     setSaved('');
   } catch (err) {
@@ -1668,16 +1705,20 @@ function saveSoon() {
 $('app').addEventListener('change', saveSoon);
 $('app').addEventListener('input', saveSoon);
 
+let calibrationRequest = 0;
 async function loadCalibration() {
+  const request = ++calibrationRequest;
   let saved;
   try {
-    const res = await fetch(CALIBRATION_URL);
+    const res = await fetch(calibrationUrl());
+    if (request !== calibrationRequest) return;
     if (res.status === 404) {
       autosave = true;
       return;
     }
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     saved = await res.json();
+    if (request !== calibrationRequest) return;
     app.import_calibration(fromBase64(saved.calibration));
   } catch (err) {
     console.warn('Saved calibration not loaded:', err);
@@ -1693,8 +1734,8 @@ isolation = createIsolation({
   app, channels: ACTIVE_CHANNELS, labels: Array.from({length:ACTIVE_CHANNELS}, (_,i)=>channelLabel(i)),
   physicalChannels: Array.from({length:ACTIVE_CHANNELS},(_,i)=>i===0&&CHANNEL1_FROM7?7:i+1),
   connected: streaming, isDemo: () => Boolean(sim),
-  onOpen: () => { emergencyStop(); stopCalibration(); held.clear(); app.hold_gripper(); },
-  onClose: () => { held.clear(); app.hold_gripper(); },
+  onOpen: () => { emergencyStop(); stopCalibration(); imported?.reset(); held.clear(); app.hold_gripper(); },
+  onClose: () => { imported?.reset(); held.clear(); app.hold_gripper(); },
 });
 $('isolation-open').onclick = () => isolation.show();
 
@@ -1706,3 +1747,6 @@ updateButtons();
 loadCalibration();
 loadArmMeshes();
 requestAnimationFrame(frame);
+
+const researchLink = document.getElementById("research-link");
+if (researchLink && !location.pathname.startsWith("/arm/")) researchLink.href = `http://${location.hostname}:8081/`;

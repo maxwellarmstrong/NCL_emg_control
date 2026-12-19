@@ -25,7 +25,7 @@ from pathlib import Path
 
 TCP_PORT = 3000
 CALIBRATION = Path(__file__).parent / 'calibration.json'
-CALIBRATIONS = {'/calibration': CALIBRATION, '/calibration-six': CALIBRATION.with_name('calibration-six.json')}
+CALIBRATIONS = {'/calibration': CALIBRATION, '/calibration-bipolar': CALIBRATION.with_name('calibration-bipolar.json'), '/calibration-six': CALIBRATION.with_name('calibration-six.json')}
 
 
 class Relay:

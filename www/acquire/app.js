@@ -1,6 +1,6 @@
 import {MovementTracker, classifyHandGesture} from './movement.js';
 import {CytonSerial} from '/arm/serial.js';
-import {CytonParser, SignalProcessor, channelScales, waveformBins, armMeasurement, FINGERS, fingerAngles, calibratedFlexion, syntheticFlexion, median} from './core.js?v=4';
+import {CytonParser, SignalProcessor, channelScales, waveformBins, armMeasurement, FINGERS, fingerAngles, calibratedFlexion, syntheticFlexion, syntheticEmg, median} from './core.js?v=4';
 
 const $ = id => document.getElementById(id);
 const settings = ['source','rate','wiring','mains'];
@@ -206,7 +206,6 @@ function acceptSamples(samples) {
   }
 }
 
-function normal() { return Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random()); }
 function synthTick() {
   if(!running||$('source').value!=='synthetic') return;
   const now=performance.now(), rate=profile.sample_rate_hz;
@@ -214,10 +213,7 @@ function synthTick() {
   if(due-generated>rate) generated=due-rate; // Explicit index gap after a suspended/throttled tab.
   for(;generated<due;generated++) {
     const t=generated/rate, y=syntheticFlexion(t);
-    const uv=Array.from({length:8},(_,ch)=>{
-      const drive=y.reduce((s,v,i)=>s+v*(.12+((ch*3+i*5)%11)/18),0);
-      return 1000+ch*100+(3+60*drive)*normal()+12*Math.sin(2*Math.PI*60*t);
-    });
+    const uv=syntheticEmg(t,y);
     rows.push({index:generated,sequence:generated%256,t_ms:sourceStarted+t*1000,received_ms:now,uv,clipped:false});
   }
   acceptSamples(rows);

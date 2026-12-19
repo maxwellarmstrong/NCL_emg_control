@@ -1,3 +1,5 @@
+import {syntheticEmg} from './acquire/core.js';
+
 // Synthetic Cyton byte stream, so the whole parse → filter → control path can
 // be exercised without hardware. Each channel carries a DC offset, a little
 // noise, and an EMG-like noise burst scaled by its contraction level, plus mains
@@ -68,7 +70,7 @@ export class CytonSimulator {
   }
 
   /** Returns the packets due since the last call. */
-  pump(now) {
+  pump(now, researchDemo = false) {
     if (this.start === null) this.start = now;
     let due = Math.floor(((now - this.start) / 1000) * RATE) - this.sent;
     if (due > RATE) {
@@ -100,8 +102,14 @@ export class CytonSimulator {
         this.tone[ch] += (v - this.tone[ch]) * 0.01;
         drive[ch] += this.tone[ch];
       });
+      // The recorder labels ring and little separately. The arm decoder pools
+      // them as one group, so split its contraction across those two sites.
+      const [thumb, index, middle, pair] = this.fingerLevel;
+      const research = researchDemo
+        ? syntheticEmg(t, [thumb, index, middle, pair / 2, pair / 2])
+        : null;
       for (let ch = 0; ch < 8; ch++) {
-        const uv = this.offset[ch]
+        const uv = research ? research[ch] : this.offset[ch]
           + common
           + 2 * gauss()
           + 160 * drive[ch] * gauss();

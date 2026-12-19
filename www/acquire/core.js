@@ -156,6 +156,15 @@ export function calibratedFlexion(angles, calibration) {
   return angles.map((a,i)=>Math.max(0, Math.min(1, (a-calibration.open[i])/spans[i])));
 }
 
+// One synthetic electrode layout for recording and ZIP-trained arm previews.
+function normal() { return Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random()); }
+export function syntheticEmg(t, flexion, noise = normal) {
+  return Array.from({length:8}, (_,ch) => {
+    const drive=flexion.reduce((s,v,i)=>s+v*(.12+((ch*3+i*5)%11)/18),0);
+    return 1000+ch*100+(3+60*drive)*noise()+12*Math.sin(2*Math.PI*60*t);
+  });
+}
+
 export function syntheticFlexion(t) {
   const targets = [Array(5).fill(0), ...Array.from({length:5},(_,i)=>Array.from({length:5},(_,j)=>i===j?.85:0)), [.65,.65,0,0,0], [0,0,.65,.65,.65]];
   const segment = Math.floor(t/3), phase = Math.min(1,(t%3)/.4), blend = phase*phase*(3-2*phase);

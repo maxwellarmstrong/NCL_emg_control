@@ -155,3 +155,6 @@ function frame(now){
  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+const researchLink = document.getElementById("research-link");
+if (researchLink && !location.pathname.startsWith("/arm/")) researchLink.href = `http://${location.hostname}:8081/`;

@@ -24,7 +24,7 @@ emg-storage = "emg_research.storage:main"
 emg-import-placement = "emg_research.placement:main"
 
 [tool.setuptools.packages.find]
-include = ["emg_research*"]
+include = ["emg_research*", "gesture_cnn*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

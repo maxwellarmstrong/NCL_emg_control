@@ -2,6 +2,6 @@
   "name": "emg-acquisition-lab",
   "private": true,
   "type": "module",
-  "scripts": {"test": "node --test tests/*.test.js"},
+  "scripts": {"test": "node --test tests/*.test.js www/*test.mjs"},
   "dependencies": {"@mediapipe/tasks-vision": "1.2.0"}
 }

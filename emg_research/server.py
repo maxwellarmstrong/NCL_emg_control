@@ -10,7 +10,7 @@ from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -27,7 +27,7 @@ active = {}
 @app.middleware("http")
 async def local_asset_cache(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith('/assets/'):
+    if request.url.path.startswith(('/assets/', '/arm/', '/calibration')):
         response.headers['Cache-Control'] = 'no-cache'
     return response
 
@@ -408,6 +408,41 @@ def predict(request: Prediction):
         out = model(torch.tensor(x.T[None], dtype=torch.float32))
     return {"flexion": out["flexion"][0].tolist(), "active": out["active_logits"][0].sigmoid().tolist(),
             "training_source": meta["training_source"], "label_delay_ms": meta["label_delay_ms"]}
+
+
+# Same calibration files as serve.py, so the combined /arm/ viewer can restore
+# and save its settings. Keep the six-channel and eight-channel profiles apart.
+CALIBRATION_FILES = {"calibration": "calibration.json", "calibration-six": "calibration-six.json",
+                     "calibration-bipolar": "calibration-bipolar.json"}
+
+
+@app.get("/calibration")
+@app.get("/calibration-six")
+@app.get("/calibration-bipolar")
+def read_arm_calibration(request: Request):
+    path = ROOT / CALIBRATION_FILES[request.url.path.lstrip("/")]
+    if not path.exists():
+        raise HTTPException(404, "No saved calibration")
+    return Response(path.read_bytes(), media_type="application/json", headers={"Cache-Control": "no-store"})
+
+
+@app.put("/calibration", status_code=204)
+@app.put("/calibration-six", status_code=204)
+@app.put("/calibration-bipolar", status_code=204)
+async def save_arm_calibration(request: Request):
+    body = await request.body()
+    try:
+        value = json.loads(body)
+        if not isinstance(value, dict):
+            raise ValueError("Expected a calibration object")
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, "Expected a JSON calibration object")
+    path = ROOT / CALIBRATION_FILES[request.url.path.lstrip("/")]
+    with lock:
+        temporary = path.with_suffix(".tmp")
+        temporary.write_bytes(body)
+        temporary.replace(path)
+    return Response(status_code=204)
 
 
 @app.get("/")

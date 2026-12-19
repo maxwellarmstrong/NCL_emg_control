@@ -7,6 +7,8 @@
 
 /calibration-six.json
 /calibration-six.tmp
+/calibration-bipolar.json
+/calibration-bipolar.tmp
 /__pycache__/
 
 # Local participant recording exports

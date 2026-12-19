@@ -78,7 +78,7 @@ export class LiveControl {
   constructor(model) { this.model=model; this.reset(); }
   reset() {
     this.parser=new CytonParser(); this.features=new Features(this.model.profile);
-    this.command=[0,0,0,0]; this.last=-Infinity;
+    this.command=[0,0,0,0]; this.last=-Infinity; this.lastReceipt=-Infinity;
   }
   feed(bytes,now) {
     if(now-this.lastReceipt>250) this.reset();
@@ -95,7 +95,10 @@ export class LiveControl {
   }
   inputs(now,mapping) {
     const joints=[0,0,0,0];
-    if(now-this.last<=250) this.command.forEach((v,i)=>joints[mapping[i]]+=v);
+    if(now-this.last<=250) this.command.forEach((v,i)=>{
+      const joint=mapping[i];
+      if(Number.isInteger(joint) && joint>=0 && joint<joints.length) joints[joint]+=v;
+    });
     return joints.map(v=>Math.max(-1,Math.min(1,v)));
   }
 }

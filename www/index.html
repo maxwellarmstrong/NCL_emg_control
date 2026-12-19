@@ -86,6 +86,7 @@
     <aside id="panel">
       <header>
         <h1>EMG Arm</h1>
+        <p><a href="/" id="research-link">Acquisition + camera workspace ↗</a></p>
         <p><a href="haptics.html">Open paired arm + haptic vest studio ↗</a></p>
         <span id="mode-pill" class="pill">Manual</span>
       </header>
@@ -103,9 +104,16 @@
           <button data-src="emg">EMG</button>
           <button id="trained-source" data-src="trained" disabled>ZIP-trained EMG</button>
         </div>
+        <label class="field">Electrode wiring
+          <select id="wiring">
+            <option value="common">Shared reference</option>
+            <option value="bipolar">Bipolar pairs</option>
+          </select>
+        </label>
+        <p id="wiring-note" class="hint" hidden>Bipolar pairs use a separate calibration. The shared-reference placement lab is unavailable in this mode.</p>
         <label class="field">Training recording <input id="training-zip" type="file" accept=".zip,application/zip"></label>
-        <p class="hint" id="training-status" role="status">Import a 250 Hz Training ZIP with relaxed open-hand periods and isolated finger curls.</p>
-        <p class="hint" id="source-hint">Keys Q/A · W/S · E/D · R/F, or drag the sliders (they spring back to 0).</p>
+        <p class="hint" id="training-status" role="status">Import a 250 Hz Training ZIP with relaxed open-hand periods and isolated finger curls. The recording sets the wiring profile.</p>
+        <p class="hint" id="source-hint">Base A/D · shoulder W/S · elbow F/R · gripper Q/E.</p>
       </section>
 
       <section>
