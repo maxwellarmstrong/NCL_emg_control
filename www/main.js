@@ -5,6 +5,8 @@ import { RoArm, SERVOS_DOWN } from './roarm.js';
 import { createIsolation } from './isolation.js';
 let isolation = null;
 
+import {LiveControl, digits} from './trained-control.js';
+
 const NUM_CH = 8;
 const SIX_SESSION = new URLSearchParams(location.search).get('session') === 'six';
 const ACTIVE_CHANNELS = SIX_SESSION ? 6 : 8;
@@ -147,15 +149,76 @@ canvas.addEventListener('wheel', (e) => {
 // it's manual, from the joint buttons and keys.
 
 let source = 'manual';
+let imported = null;
+
+function consumePackets(bytes) {
+  app.push_serial(bytes);
+  if (source === 'trained') imported.feed(bytes, performance.now());
+}
+
+$('training-zip').disabled = SIX_SESSION;
+if (SIX_SESSION) $('training-status').textContent = 'ZIP training uses eight channels. Open the eight-channel arm page to import a recording.';
+
+$('training-zip').onchange = () => {
+  const input = $('training-zip');
+  const file = input.files[0];
+  if (!file) return;
+  input.disabled = true;
+  $('training-status').textContent = 'Calibrating and learning from the recording…';
+  const worker = new Worker(new URL('./archive-worker.js', import.meta.url), {type:'module'});
+  function finish(model, error) {
+    worker.terminate();
+    input.disabled = false;
+    input.value = '';
+    if (error) {
+      $('training-status').textContent = error;
+      return;
+    }
+    if (SIX_SESSION || model.wiring !== 'common' || (serial && model.source !== 'cyton')) {
+      $('training-status').textContent = 'ZIP control requires the eight-channel common-reference page and matching electrodes. Disconnect Cyton before importing synthetic data.';
+      return;
+    }
+    stopCalibration();
+    imported = new LiveControl(model);
+    $('trained-source').disabled = false;
+    setScheme('finger');
+    setSource('trained');
+    const learned = digits.filter((_,i)=>model.patterns[i]).join(', ');
+    $('training-status').textContent = (model.source === 'synthetic' ? 'Synthetic demo' : 'Cyton calibration')
+      + ' · ' + model.wiring + ' · learned ' + learned + '.';
+    updateButtons();
+  }
+  worker.onmessage = ({data}) => finish(data.model, data.error);
+  worker.onerror = () => finish(null, 'Training worker failed. Open the simulator on localhost and retry.');
+  worker.postMessage(file);
+};
 
 function setSource(src) {
+  if (src === 'trained') {
+    if (!imported || SIX_SESSION || imported.model.wiring !== 'common' || (serial && imported.model.source !== 'cyton')) return;
+    if(source !== 'trained') imported.reset();
+  }
+  if (source !== src) {
+    held.clear();
+    for (let joint = 0; joint < GRIPPER; joint++) app.set_input(joint, 0);
+  }
   source = src;
+  updateButtons();
+  refreshFingerStatus();
   app.set_use_emg(src === 'emg');
   $('emg-state').textContent = src === 'emg' ? (sim ? 'Simulated EMG Engaged' : 'EMG Engaged') : 'Manual Mode Engaged';
   $('emg-state').classList.toggle('emg', src === 'emg');
   if (src === 'emg') requireStream(); // clears a "connect first" warning
+  for (const button of $('source').querySelectorAll('button')) button.classList.toggle('active', button.dataset.src === src);
+  $('source-hint').textContent = src === 'trained'
+    ? 'Rest to stop. Light curl moves backward; firm curl moves forward. Match the training electrodes and channel order. Gripper stays manual (Q/E).'
+    : 'Base A/D · shoulder W/S · elbow F/R · gripper Q/E. Simulate uses the same keys to generate muscle activity.';
 }
-
+$('source').addEventListener('click', (event) => {
+  const src = event.target.dataset?.src;
+  if (src === 'trained' && scheme !== 'finger') setScheme('finger');
+  if (src) setSource(src);
+});
 // ---- keyboard --------------------------------------------------------------
 
 const held = new Set();
@@ -450,6 +513,19 @@ function postureText(m) {
 }
 
 function drawFingerRows() {
+  if (source === 'trained') {
+    $('fposture').textContent = '';
+    fingerRows.forEach((r, f) => {
+      const learned = Boolean(imported.model.patterns[f]);
+      const value = performance.now()-imported.last <= 250 ? imported.command[f] : 0;
+      r.row.classList.toggle('uncal', !learned);
+      r.state.className = 'state mono';
+      r.state.textContent = learned ? value.toFixed(2) : '—';
+      r.note.textContent = learned ? 'ZIP calibrated' : 'No isolated example';
+      drawTrack(r.track, 1, [[0,1,'rest']], null, Math.abs(value), Math.abs(value)>0.05);
+    });
+    return;
+  }
   const pose = postureText(app.finger_posture());
   $('fposture').innerHTML = pose ? `<span>Arm posture</span><span>${pose}</span>` : '';
   const powers = app.finger_powers();
@@ -471,6 +547,12 @@ function drawFingerRows() {
 }
 
 function refreshFingerStatus() {
+  $('fsimple').disabled = source === 'trained';
+  if (source === 'trained') {
+    $('ftrain').disabled = true;
+    $('fcal-status').textContent = 'Using the ZIP calibration. Choose the joint for each learned finger below.';
+    return;
+  }
   const trained = app.finger_trained();
   $('ftrain').disabled = !trained;
 }
@@ -486,6 +568,7 @@ function drawCalPills() {
 
 function setScheme(s) {
   if (coach.active) stopCalibration();
+  if (s !== 'finger' && source === 'trained') setSource('emg');
   scheme = s;
   app.set_finger_mode(s === 'finger');
   document.body.classList.toggle('fingers', s === 'finger');
@@ -535,6 +618,7 @@ function updateButtons() {
   $('simulate').textContent = sim ? 'Stop simulation' : 'Simulate';
   $('connect').disabled = Boolean(sim);
   $('simulate').disabled = Boolean(serial);
+  $('trained-source').disabled = !imported || SIX_SESSION;
 }
 
 $('connect').onclick = async () => {
@@ -546,13 +630,19 @@ $('connect').onclick = async () => {
     setBci('Web Serial is unavailable. Use Chrome or Edge on http://localhost.');
     return;
   }
+  if (source === 'trained' && imported.model.source !== 'cyton') {
+    setBci('Choose a real Cyton training ZIP for live control, or select EMG for standard control.');
+    return;
+  }
+  imported?.reset();
   serial = new CytonSerial({
     wiring: 'common',
     activeChannels: ACTIVE_CHANNELS,
     channel1From7: CHANNEL1_FROM7,
-    onData: (bytes) => app.push_serial(bytes),
+    onData: consumePackets,
     onStatus: setBci,
     onClose: () => {
+      imported?.reset();
       serial = null;
       stopCalibration();
       setSource('manual');
@@ -565,7 +655,7 @@ $('connect').onclick = async () => {
   app.reset_stream();
   try {
     await serial.connect();
-    setSource('emg');
+    if (source !== 'trained') setSource('emg');
   } catch (err) {
     const msg = err.name === 'NotFoundError' ? 'No port selected.' : err.message;
     await serial?.disconnect();
@@ -576,6 +666,7 @@ $('connect').onclick = async () => {
 };
 
 $('simulate').onclick = () => {
+  imported?.reset();
   if (sim) {
     sim = null;
     stopCalibration();
@@ -585,7 +676,7 @@ $('simulate').onclick = () => {
     app.set_channel1_from7(false);
     app.reset_stream();
     sim = new CytonSimulator();
-    setSource('emg');
+    if (source !== 'trained') setSource('emg');
     setBci('Simulating a Cyton. Hold the joint keys or buttons to contract the mapped channels.');
   }
   updateButtons();
@@ -742,18 +833,26 @@ function pumpSimulator(now) {
   const fingers = kind === 'finger' ? simDrive.finger : new Float32Array(NUM_FINGERS);
   fingers.forEach((v, f) => sim.setFingerLevel(f, v));
   const levels = new Float32Array(NUM_CH);
+  if (source === 'trained') {
+    const mapping = app.finger_joints();
+    for (let i = 0; i < NUM_FINGERS; i++) {
+      const keys = KEYS[mapping[i]];
+      sim.setFingerLevel(i, keys ? (held.has(keys[0]) ? 1 : held.has(keys[1]) ? 0.3 : 0) : 0);
+    }
+  }
   if (kind === 'gesture') {
     simDrive.gesture.forEach((v, g) => { levels[g] = v; });
     levels[SIM_FINGER_EXTENSORS] = Math.max(levels[SIM_FINGER_EXTENSORS], levels[GRIP] * SIM_GRIP_BRACE);
   }
   if (isolation?.open) {
     levels.fill(0);
+    for (let i = 0; i < NUM_FINGERS; i++) sim.setFingerLevel(i, 0);
     const channel = isolation.demoChannel();
     if (channel >= 0) levels[channel] = 0.35;
   }
   levels.forEach((v, ch) => sim.setLevel(ch, v));
   const bytes = sim.pump(now);
-  if (bytes.length) app.push_serial(bytes);
+  if (bytes.length) consumePackets(bytes);
 }
 
 // ---- calibration coach ----------------------------------------------------------
@@ -801,6 +900,7 @@ function showCoachParts(running) {
 /** kind: 'gesture' (muscle pairs) or 'finger'. */
 function startCalibration(begin, kind) {
   if (!requireStream()) return;
+  if (source === 'trained') setSource('emg');
   begin();
   const s = SETS[kind].status();
   if (!s.length) return;
@@ -1371,8 +1471,8 @@ function updateUi(now) {
 
   const pill = $('mode-pill');
   const uncal = source === 'emg' && !(scheme === 'finger' ? app.finger_trained() : app.gesture_calibrated());
-  pill.textContent = source === 'emg' ? (uncal ? 'EMG · uncalibrated' : 'EMG') : 'Manual';
-  pill.className = `pill ${source === 'emg' ? (uncal ? 'warn' : 'emg') : ''}`;
+  pill.textContent = source === 'trained' ? 'ZIP-trained EMG' : source === 'emg' ? (uncal ? 'EMG · uncalibrated' : 'EMG') : 'Manual';
+  pill.className = `pill ${source === 'trained' ? 'emg' : source === 'emg' ? (uncal ? 'warn' : 'emg') : ''}`;
 }
 
 function frame(now) {
@@ -1386,6 +1486,10 @@ function frame(now) {
   if (sim) pumpSimulator(now);
   isolation?.tick(now);
   if (!isolation?.open) {
+    if (source === 'trained') {
+      const commands = imported.inputs(now, app.finger_joints());
+      for (let i = 0; i < GRIPPER; i++) app.set_input(i, commands[i] * Number($('fspeed').value));
+    }
     trackArm();
     app.frame(dt);
     roarm?.update(app.joint_angles(), dt);

@@ -12,3 +12,11 @@
 # Local participant recording exports
 /emg-*.json
 /recordings/
+/.venv
+/node_modules
+/data
+/artifacts
+/models
+__pycache__/
+*.egg-info/
+.pytest_cache/
