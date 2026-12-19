@@ -1,5 +1,10 @@
 # EMG Arm
 
+**Using BioAmp EXG Pills?** Start with the
+[Mega 2560 R3 setup](#bioamp-exg-pill-with-arduino-mega-2560-r3) and open
+[BioAmp mode](http://localhost:8080/#bioamp). The Cyton wiring and calibration
+instructions below apply only to a Cyton.
+
 ## Start here
 
 This is the default branch for the live EMG arm simulator. Use it to explore the 3D arm, try manual or simulated control, connect a Cyton board, calibrate, and work with the live-control workflow described below.
@@ -39,6 +44,194 @@ Open <http://localhost:8080> in **Chrome or Edge** (Web Serial needs a Chromium
 browser and a secure context; `localhost` counts).
 
 Tests (parser, filters, pipeline, kinematics): `cargo test`
+
+## BioAmp EXG Pill with Arduino Mega 2560 R3
+
+The BioAmp panel defaults to a 5 V Mega 2560 R3 and eight analog inputs.
+Each pair drives opposite directions of one joint on the simulated arm.
+USB connects the Mega to the browser. No Cyton or motor controller is needed.
+
+**Using an ESP32-S3 instead?** Follow the [ESP32-S3 instructions](#esp32-s3-alternative).
+Never connect a 5 V Pill output directly to an ESP32 GPIO.
+
+### 1. Upload the Mega firmware
+
+Disconnect the Pills and electrodes. Open [BioAmpArm.ino](firmware/BioAmpArm/BioAmpArm.ino)
+in Arduino IDE. Install **Arduino AVR Boards**, select **Arduino Mega or Mega 2560**
+and **ATmega2560**, choose the USB port and upload. Close Serial Monitor and
+Serial Plotter before connecting from the browser.
+
+With Arduino CLI, the sketch defaults to the Mega. Replace PORT with the
+Mega's port from the board list.
+
+```sh
+arduino-cli core install arduino:avr
+arduino-cli board list
+arduino-cli compile firmware/BioAmpArm
+arduino-cli upload -p PORT firmware/BioAmpArm
+```
+
+### 2. Wire one Pill first
+
+Unplug USB before wiring. Connect Mega **5V** and **GND** to separate
+breadboard rails. Run the first Pill's **VCC** and **GND** to those rails
+and **OUT** to **A0**. Check for breaks in the rails before adding more
+Pills. Share only the power rails. Use one analog input per OUT.
+
+The [5 V Mega](https://store.arduino.cc/products/arduino-mega-2560-rev3)
+uses its supply as the default ADC reference. With the Pills on that same
+supply, no voltage dividers or signal splitters are needed. For eight sites,
+use eight three-lead cables and 24 compatible snap electrodes in the default
+configuration. See the [Pill assembly and EMG placement guide](https://docs.upsidedownlabs.tech/hardware/bioamp/bioamp-exg-pill/index.html).
+The board provides no electrical isolation.
+
+### Channel mapping
+
+| Pill | Mega input | ESP32-S3 GPIO via divider | Joint | Suggested muscle |
+|---|---|---|---|---|
+| 1 | A0 | 1 | Base yaw + | Pronator teres |
+| 2 | A1 | 2 | Base yaw − | Brachioradialis |
+| 3 | A2 | 4 | Base pitch + | Anterior deltoid |
+| 4 | A3 | 5 | Base pitch − | Posterior deltoid |
+| 5 | A4 | 6 | Elbow + | Biceps |
+| 6 | A5 | 7 | Elbow − | Triceps |
+| 7 | A6 | 8 | Wrist + | Wrist flexors |
+| 8 | A7 | 9 | Wrist − | Wrist extensors |
+
+### 3. Check one channel and calibrate
+
+1. After the web build, run `python3 serve.py` and open
+   [BioAmp mode](http://localhost:8080/#bioamp) in a Web Serial browser such as Chrome or Edge.
+   For the first test select **Arduino Mega 2560 R3**, **A0 · test one Pill**,
+   your local mains frequency and **Connect USB**.
+   Look for about 500 samples/s. Unconnected inputs can show arbitrary numbers.
+2. **Before attaching electrodes**, run the laptop on battery. Disconnect its
+   charger, powered docks, external displays and any other mains-connected
+   hardware. Keep motors and bench equipment disconnected. Remove electrodes
+   before rewiring, charging or connecting test equipment.
+3. For a first forearm test, use the Pill's IN+ and IN− on the same muscle,
+   with REF on a nearby bony site as in the manufacturer guide. Never connect
+   an electrode to board ground. Verify that the trace grows when you flex and
+   settles when you relax. For multiple sites use each Pill's own three-lead
+   cable. Don't join REF wires or use the Cyton shared-reference diagram.
+4. Relax, click **Record rest** and hold still for two seconds. Flex the
+   target muscle, click **Flex** and hold for two seconds. Repeat for each
+   active input. Enable movement only after calibration. Relax to stop.
+5. Disconnect, remove electrodes and power down before adding more Pills.
+   Select the pair or all eight only when wired. Changing input count or mains
+   frequency clears calibration. If the stream stalls, skips a scan or hits an
+   ADC limit, movement turns off. Check the trace before enabling it again.
+
+**Without hardware**, choose **Try demo**, click **Record rest**, then click
+each **Flex** button to simulate calibration. Enable movement and hold Q/A,
+W/S, E/D or R/F for the four joint pairs. Stopping the demo clears calibration.
+
+**Signal format.** The Mega uses 115200 baud, tag `E7 4D` and 10-bit samples.
+The ESP32-S3 uses 230400 baud, tag `E7 58` and 12-bit samples.
+Each 21-byte scan contains the tag, a little-endian 16-bit counter, eight
+little-endian 16-bit sample words and the XOR of the preceding 20 bytes.
+The board scans sequentially at 500 scans/s. The browser shows raw counts
+and uses a 20 Hz high-pass, a 50/60 Hz notch and a smoothed rectified envelope.
+This mode uses its own calibration. Cyton ZIP models and finger grid calibration
+are separate. Run `node --test tests/bioamp.test.mjs` with Node 22.7+.
+
+### ESP32-S3 alternative
+
+<details>
+<summary>ESP32-S3 N16R8 firmware and input dividers</summary>
+
+Choose **ESP32-S3** in the BioAmp panel and **IO1 · test one Pill** for
+the first channel. Use eight 33 kΩ and eight 10 kΩ resistors (1%, ¼ W)
+and eight 100 nF ceramic capacitors for the full setup.
+
+### ESP32-S3 firmware
+
+Leave electrodes and Pills disconnected for the upload. In Arduino IDE with
+Espressif's ESP32 core 3.x, open [BioAmpArm.ino](firmware/BioAmpArm/BioAmpArm.ino).
+For the N16R8 use **ESP32S3 Dev Module**, **16MB Flash**, **OPI PSRAM** and
+**USB CDC On Boot → Disabled** for the UART/COM connector. Select the board's
+USB serial port, upload, then close Serial Monitor and Plotter. Use this same
+connector in the simulator. For the native USB connector use Hardware CDC and
+JTAG with USB CDC On Boot enabled instead.
+
+### ESP32-S3 wiring for 5 V Pills
+
+For the March 2023 v1.0 boards, follow [Upside Down Labs' guidance for older
+Pills](https://store.upsidedownlabs.tech/product/bioamp-exg-pill/). Use a verified
+USB-derived 5 V rail with enough current for the eight Pills and the ESP32,
+and a common circuit ground. Check the board's power pin labels and ratings.
+Keep the power and signal leads short. **Remove any direct OUT-to-GPIO wire
+before switching to 5 V.** Never feed 5 V to an ESP32 GPIO or its 3V3 pin.
+
+The breadboard distributes power. Run one verified USB 5 V output to the
+positive rail and one ESP GND to the negative rail. Connect every VCC to
+positive and every GND to negative. Bridge breaks in each rail as needed.
+N16R8 identifies memory capacity, so check the specific carrier's pinout
+and output rating first. With electrodes off, verify the rail with the meter
+as you add boards. Keep all eight OUT wires separate. No splitter, analog
+multiplexer or external ADC is needed.
+
+The electrodes sense a small voltage difference. The [powered amplifier and
+filter](https://github.com/upsidedownlabs/BioAmp-EXG-Pill/blob/main/schematic.pdf)
+produce a much larger signal centered near half the supply. An open electrode,
+motion or interference can drive OUT near either rail. A resting meter reading
+doesn't bound the peaks. Use this divider on each OUT, with the capacitor
+close to the ESP32 input.
+
+```text
+Pill OUT ── 33 kΩ ──┬──── ESP32-S3 GPIO 1 (first channel)
+                    ├──── 10 kΩ ─── GND
+                    └──── 100 nF ── GND
+```
+
+The junction voltage is OUT × 10/43. At 2.50 V on OUT, expect about 0.58 V
+at the GPIO. At 5 V, expect 1.16 V. Even at 5.25 V with the specified ±2%
+resistor tolerances the worst case is about 1.26 V. This stays below the
+[ESP32-S3 startup limit of 1.4 V for the low range](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html#adc)
+without sequencing the power by hand. The tradeoff is less ADC range. The
+100 nF capacitor reduces noise and forms a low-pass filter near 207 Hz with
+the divider. It cannot prevent overvoltage or provide electrical isolation.
+
+**Bench test before connecting any GPIO.** With no electrodes attached,
+measure the VCC rail and the voltage at each divider junction relative to GND.
+For a known test input, power down, leave the Pill OUT and GPIO disconnected,
+and wire the 33 kΩ input to the verified 5 V rail. Power up and check for
+about 1.16 V at the junction. Power down, remove the test wire, and only then
+attach the Pill and GPIO. Check one channel before adding the rest.
+
+**Optional resistor packs.** A Bourns 4116R-1-333LF (eight isolated
+33 kΩ resistors) and a 4609X-101-103LF (eight bussed 10 kΩ resistors)
+can replace all 16 loose resistors. Use a separate
+breadboard section with A–E and F–J connected in strips on opposite sides
+of the center gap. Verify the pin 1 marks against the
+[DIP](https://www.bourns.com/docs/product-datasheets/4100r.pdf) and
+[SIP](https://www.bourns.com/docs/product-datasheets/4600x.pdf) diagrams.
+
+1. Straddle the center gap with the 33 kΩ DIP. Pins 1–8 go in E10–E17,
+   pins 16–9 in F10–F17. Each resistor crosses the gap in its own row.
+2. Put the 10 kΩ SIP in G9–G17 with common pin 1 at G9. Wire J9 to GND.
+3. In each row 10–17, use A for that Pill's OUT, H for a capacitor to the
+   ground rail, and J for the GPIO jumper. Use the GPIO order in the channel table
+   above. Keep all eight signal rows separate. Check ground rail continuity
+   with power off, including across any breadboard rail splits.
+
+**Alternative with loose resistors for Pill 1.** Use an empty section where A–E of each
+numbered row form one connected strip. Verify the strip and rail layout first.
+Use one side of the center gap. The table shows the two endpoints of each part.
+
+| Part | First end | Second end |
+|---|---|---|
+| OUT jumper | Pill 1 OUT | A6 |
+| 33 kΩ resistor | B6 | B10 |
+| 10 kΩ resistor | C10 | C14 |
+| 100 nF capacitor (104) | D10 | D14 |
+| Ground jumper | A14 | ESP32 GND rail |
+| Signal jumper, after checking the voltage at row 10 | E10 | GPIO 1 |
+
+Row 6 carries the full Pill output. Row 10 is the divided signal. Row 14 is
+ground. When adding more Pills use a new set of rows for each divider.
+
+</details>
 
 ## Using it
 

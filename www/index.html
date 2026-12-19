@@ -69,11 +69,61 @@
         <div class="seg" id="source">
           <button data-src="manual" class="active">Manual</button>
           <button data-src="emg">EMG</button>
+          <button data-src="bioamp">BioAmp</button>
           <button id="trained-source" data-src="trained" disabled>ZIP-trained EMG</button>
         </div>
         <label class="field">Training recording <input id="training-zip" type="file" accept=".zip,application/zip"></label>
         <p class="hint" id="training-status" role="status">Import a 250 Hz Training ZIP with relaxed open-hand periods and isolated finger curls.</p>
         <p class="hint" id="source-hint">Keys Q/A · W/S · E/D · R/F, or drag the sliders (they spring back to 0).</p>
+      </section>
+
+      <section id="bioamp" hidden>
+        <h2>BioAmp EXG Pill</h2>
+        <label class="field">Board
+          <select id="exg-board" autocomplete="off">
+            <option value="mega" selected>Arduino Mega 2560 R3</option>
+            <option value="esp32">ESP32-S3</option>
+          </select>
+        </label>
+        <p class="hint">Keep the laptop on battery with all mains connections unplugged while wearing electrodes.</p>
+        <details id="exg-wiring">
+          <summary id="exg-wiring-title">Wiring · Mega A0–A7</summary>
+          <div id="exg-mega">
+            <p>With USB disconnected, wire each Pill’s VCC to the Mega’s 5V rail and GND to GND. Connect each OUT directly to its own analog pin. Use A0 first, then A1 through A7. No dividers needed on the 5 V Mega.</p>
+            <p>Upload BioAmpArm for ATmega2560. Close Serial Monitor, then connect here. Expect about 500 samples/s per input.</p>
+          </div>
+          <div id="exg-esp32" hidden>
+            <p>Power off to wire. For a 5 V Pill, connect VCC to a verified 5 V supply and GND to board GND. Never connect OUT directly to a GPIO.</p>
+            <pre>OUT ── 33 kΩ ──┬── GPIO
+               ├── 10 kΩ ── GND
+               └── 100 nF ─ GND</pre>
+            <p>Verify the junction voltage before connecting the GPIO. Expect about 0.58 V for a 2.5 V OUT. Power down before changing wires.</p>
+            <p>Use GPIO 1, 2, 4, 5, 6, 7, 8, 9 in order. Keep each output separate. Start with GPIO 1 and no electrodes attached.</p>
+          </div>
+        </details>
+        <div class="row">
+          <button id="exg-connect" class="primary">Connect USB</button>
+          <button id="exg-demo">Try demo</button>
+          <select id="exg-mains" aria-label="Mains frequency">
+            <option value="60">60 Hz</option>
+            <option value="50">50 Hz</option>
+          </select>
+        </div>
+        <p id="exg-status" role="status" class="hint">Disconnected</p>
+        <label class="field">Active inputs
+          <select id="exg-count" autocomplete="off">
+            <option value="1">A0 · test one Pill</option>
+            <option value="2">A0–A1 · one pair</option>
+            <option value="8" selected>All eight · four joints</option>
+          </select>
+        </label>
+        <div class="kv mono">
+          <span>Samples/s per input</span><span id="exg-rate">0</span>
+        </div>
+        <div class="row"><button id="exg-rest" disabled>Record rest</button></div>
+        <p class="hint" id="exg-guide">Relax, then record rest for two seconds.</p>
+        <div id="exg-channels"></div>
+        <label class="check"><input type="checkbox" id="exg-drive" disabled autocomplete="off"> Enable arm movement</label>
       </section>
 
       <section>
@@ -87,7 +137,7 @@
         <label class="check"><input type="checkbox" id="drift" checked> Drift home when idle <small>(EMG: a joint left alone for 1.5 s eases back)</small></label>
       </section>
 
-      <section>
+      <section id="cyton">
         <h2>OpenBCI Cyton</h2>
         <div class="row">
           <button id="connect" class="primary">Connect</button>
