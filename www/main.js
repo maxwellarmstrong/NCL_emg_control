@@ -1,6 +1,7 @@
 import init, { App } from './pkg/arm_sim.js';
 import { CytonSerial } from './serial.js';
 import { CytonSimulator } from './simulator.js';
+import { bioAmpPanel } from './bioamp-panel.js';
 
 import {LiveControl, digits} from './trained-control.js';
 
@@ -103,6 +104,7 @@ canvas.addEventListener('wheel', (e) => {
 
 let source = 'manual';
 let imported = null;
+const bioamp = bioAmpPanel(names, i => held.has(KEYS[i >> 1][i % 2]));
 
 function consumePackets(bytes) {
   app.push_serial(bytes);
@@ -146,6 +148,8 @@ $('training-zip').onchange = () => {
 };
 
 function setSource(src) {
+  if (src !== 'bioamp' && bioamp.busy) return;
+  if (src === 'bioamp' && (serial || sim || $('training-zip').disabled)) return;
   if (src === 'trained') {
     if (!imported || (serial && (imported.model.source !== 'cyton' || imported.model.wiring !== $('wiring').value))) return;
     if(source !== 'trained') imported.reset();
@@ -153,13 +157,17 @@ function setSource(src) {
     applyWiring();
   }
   source = src;
+  document.body.classList.toggle('bioamp', src === 'bioamp');
+  $('bioamp').hidden = src !== 'bioamp';
   updateButtons();
   refreshFingerStatus();
   app.set_use_emg(src === 'emg');
   for (const b of $('source').querySelectorAll('button')) {
     b.classList.toggle('active', b.dataset.src === src);
   }
-  $('source-hint').textContent = src === 'trained'
+  $('source-hint').textContent = src === 'bioamp'
+    ? 'One Pill per input. Each pair drives a joint in opposite directions. Disconnect before switching sources.'
+    : src === 'trained'
     ? 'Rest to stop. A light curl moves the assigned joint backward and a firm curl moves it forward. Use the same electrodes and channel order as the recording.'
     : src !== 'emg'
     ? 'Keys Q/A · W/S · E/D · R/F, or drag the sliders (they spring back to 0).'
@@ -170,6 +178,7 @@ function setSource(src) {
 
 $('source').addEventListener('click', (e) => {
   const src = e.target.dataset?.src;
+  if (bioamp.busy) return;
   if (src === 'trained' && scheme !== 'finger') setScheme('finger');
   if (src) setSource(src);
 });
@@ -552,6 +561,7 @@ function requireStream() {
 }
 
 function updateButtons() {
+  document.querySelector('[data-src="bioamp"]').disabled = Boolean(serial || sim);
   $('connect').textContent = serial ? 'Disconnect' : 'Connect';
   $('simulate').textContent = sim ? 'Stop simulation' : 'Simulate';
   $('connect').disabled = Boolean(sim);
@@ -1355,6 +1365,12 @@ function updateUi(now) {
   if (scheme === 'finger') drawFingerRows();
 
   const pill = $('mode-pill');
+  if (source === 'bioamp') {
+    bioamp.draw(now);
+    pill.textContent = bioamp.demo ? 'BioAmp · demo' : 'BioAmp';
+    pill.className = 'pill emg';
+    return;
+  }
   const uncal = source === 'emg' && !(scheme === 'finger' ? app.finger_trained() : app.is_calibrated());
   pill.textContent = source === 'trained' ? 'ZIP-trained EMG' : source === 'emg' ? (uncal ? 'EMG · uncalibrated' : 'EMG') : 'Manual';
   pill.className = `pill ${source === 'trained' ? 'emg' : source === 'emg' ? (uncal ? 'warn' : 'emg') : ''}`;
@@ -1366,6 +1382,8 @@ function frame(now) {
 
   if (source === 'manual') {
     joints.forEach((j, i) => app.set_input(i, keyAxis(i) || Number(j.slider.value)));
+  } else if (source === 'bioamp') {
+    joints.forEach((_, i) => app.set_input(i, bioamp.input(now, i)));
   }
   if (sim) pumpSimulator(now);
   if (source === 'trained') imported.inputs(now, app.finger_joints()).forEach((v,i)=>app.set_input(i,v*Number($('fspeed').value)));
@@ -1385,5 +1403,6 @@ setDecoder('pattern');
 let savedScheme = 'muscle';
 try { savedScheme = localStorage.getItem('scheme') === 'finger' ? 'finger' : 'muscle'; } catch { /* default */ }
 setScheme(savedScheme);
+if (location.hash === '#bioamp') setSource('bioamp');
 updateButtons();
 requestAnimationFrame(frame);

@@ -252,3 +252,21 @@ table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-weight: 500; color: var(--muted); font-size: 11px; padding: 2px 0; }
 td { padding: 3px 0; }
 td select { width: 90%; }
+
+/* The Pill has its own calibration and no Cyton channel mapping. */
+body.bioamp #cyton, body.bioamp #cyton ~ section,
+body.bioamp #source ~ .field, body.bioamp #training-status,
+body.bioamp #joints ~ .check { display: none; }
+#exg-board, #exg-count { flex: 1; }
+#exg-demo[aria-pressed="true"] { color: var(--accent); }
+#exg-channels > div {
+  display: grid; grid-template-columns: 1fr 85px 36px 48px; gap: 6px;
+  align-items: center; font-size: 12px; margin: 6px 0;
+}
+#exg-channels canvas { width: 85px; height: 32px; background: var(--bg); border-radius: 4px; }
+#exg-channels span { text-align: right; }
+#exg-channels .done { color: var(--accent); }
+#exg-status { color: var(--accent); }
+#exg-wiring { margin: 8px 0; font-size: 12px; }
+#exg-wiring summary { cursor: pointer; color: var(--accent); }
+#exg-wiring pre { background: var(--bg); padding: 8px; border-radius: 4px; }
