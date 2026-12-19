@@ -1,10 +1,24 @@
-# Branch accomplishments: six-channel EMG placement lab
+# Branch accomplishments: EMG placement lab and haptic studio
 
 Branch: `feature/emg-placement-lab-2026-10-31`
 
 Session date: October 31, 2026
 
 Repository: [maxwellarmstrong/NCL_emg_control](https://github.com/maxwellarmstrong/NCL_emg_control)
+
+## Latest addition: paired haptic studio
+
+The current branch also includes `/haptics.html`: a paired RoArm and fitted
+3D garment viewer with up to 128 motor sites, curved rows around the torso,
+shoulders and sleeves, selectable tool-position feedback or custom temporal
+rules, layout editing, and versioned JSON import/export. The studio is
+simulation-only. Its tool-position mode encodes tool direction and height;
+it does not model physical vibration or connect to a motor driver.
+
+Read [HAPTIC_STUDIO.md](docs/HAPTIC_STUDIO.md) for launch instructions,
+code structure, mapping equations, storage, schema migration, and limitations.
+The 26 JavaScript tests for haptic layout/mapping and the existing isolation
+workflow passed on December 19, 2026. The October 31 work is documented below.
 
 ## Purpose and provenance
 

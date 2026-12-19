@@ -32,6 +32,16 @@ to restore the camera without moving the arm. **Show controls** opens the normal
 EMG and calibration panel. The scene uses the existing WASM renderer and Waveshare
 link meshes; it does not require Swift or a running homework notebook.
 
+## Paired haptic vest studio
+
+Open `http://127.0.0.1:8768/haptics.html` to pair the RoArm scene with an editable
+3D vest: up to 64 motors per surface, smaller population presets, individual
+placement, position/speed/contact mappings, temporal patterns and live intensity
+colors. Swap or stack the views, use manual joints or a motion demo, and export
+the layout/protocol as JSON. Contact is a synthetic slider; this studio has no
+hardware connections. See [the studio guide](docs/HAPTIC_STUDIO.md) for setup,
+controls, mapping math, code structure, storage and limitations.
+
 ## Local six-channel session (right arm)
 
 Open `http://127.0.0.1:8768/?session=six` for today's configuration:
